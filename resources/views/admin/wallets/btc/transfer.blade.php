@@ -81,7 +81,7 @@
                            class="w-full px-3 py-2 border @error('amount') border-red-400 @else border-gray-300 @enderror rounded focus:outline-none focus:border-amber-500 font-mono text-sm"
                            placeholder="0.00000000"
                            required>
-                    <p class="text-xs text-gray-500 mt-1">Max: {{ number_format($btcWallet->balance, 8) }} BTC</p>
+                    <p class="text-xs text-gray-500 mt-1">Max: {{ number_format($btcWallet->balance, 8) }} BTC. Sending the full balance takes the network fee out of the amount; anything less adds the fee on top.</p>
                     @error('amount')
                         <p class="text-sm text-red-600 mt-1">{{ $message }}</p>
                     @enderror

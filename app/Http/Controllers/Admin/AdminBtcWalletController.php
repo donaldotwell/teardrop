@@ -223,11 +223,23 @@ class AdminBtcWalletController extends Controller
         $request->session()->forget('admin_btc_transfer');
 
         try {
+            // Emptying the wallet: the network fee cannot be added on top of the
+            // whole balance, so it is taken out of the amount sent.
+            $amount = (float) $challenge['amount'];
+            $sendsAll = $amount >= (float) $btcWallet->balance - 0.000000005;
+
+            // sendBitcoin takes the wallet's name on the node (not the model)
+            // and returns null when nothing was sent.
             $txid = BitcoinRepository::sendBitcoin(
-                $btcWallet,
+                $btcWallet->name,
                 $challenge['address'],
-                $challenge['amount']
+                $amount,
+                $sendsAll
             );
+
+            if (empty($txid)) {
+                throw new \Exception('The Bitcoin node did not send the transaction. Nothing left the wallet; see the application log for the reason.');
+            }
 
             // Log the transfer
             AuditLog::log('admin_btc_transfer', $btcWallet->id, [
@@ -235,6 +247,7 @@ class AdminBtcWalletController extends Controller
                 'wallet_name' => $btcWallet->name,
                 'to_address' => $challenge['address'],
                 'amount' => $challenge['amount'],
+                'fee_from_amount' => $sendsAll,
                 'txid' => $txid,
             ]);
 
@@ -247,7 +260,7 @@ class AdminBtcWalletController extends Controller
             ]);
 
             return redirect()->route('admin.wallets.btc.show', $btcWallet)
-                ->with('success', "Transfer sent. TXID: {$txid}");
+                ->with('success', "Transfer sent. TXID: {$txid}" . ($sendsAll ? ' The network fee was taken out of the amount.' : ''));
 
         } catch (\Exception $e) {
             Log::error('Admin BTC transfer failed', [
