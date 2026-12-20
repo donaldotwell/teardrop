@@ -92,11 +92,12 @@ class BtcTransaction extends Model
     }
 
     /**
-     * Check if transaction is fully confirmed (6+ confirmations).
+     * Check if transaction has met its value-based confirmation requirement.
      */
     public function isFullyConfirmed(): bool
     {
-        return $this->status === 'confirmed' && $this->confirmations >= 6;
+        return $this->status === 'confirmed'
+            && $this->confirmations >= \App\Repositories\BitcoinRepository::requiredConfirmationsFor($this->usd_value !== null ? (float) $this->usd_value : null);
     }
 
     /**

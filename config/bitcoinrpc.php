@@ -23,7 +23,21 @@ return [
     */
 
     'network' => env('BITCOIN_NETWORK', 'mainnet'), // mainnet, testnet, regtest
-    'confirmations_required' => env('BITCOIN_CONFIRMATIONS_REQUIRED', 6),
+    // Top tier: confirmations for the largest transactions, and the fail-safe
+    // whenever a transaction's USD value is unknown.
+    'confirmations_required' => (int) env('BITCOIN_CONFIRMATIONS_REQUIRED', 6),
+
+    // Value-based confirmation tiers, as "max_usd:confirmations" pairs. A
+    // transaction worth less than a tier's max_usd needs that tier's count;
+    // anything at or above the last bound needs confirmations_required.
+    // Default: under $1,000 -> 1, $1,000-$10,000 -> 3, over $10,000 -> 6.
+    'confirmation_tiers' => collect(explode(',', (string) env('BITCOIN_CONFIRMATION_TIERS', '1000:1,10000:3')))
+        ->map(fn ($pair) => array_map('trim', explode(':', $pair)))
+        ->filter(fn ($p) => count($p) === 2 && is_numeric($p[0]) && ctype_digit($p[1]))
+        ->map(fn ($p) => ['max_usd' => (float) $p[0], 'confirmations' => (int) $p[1]])
+        ->sortBy('max_usd')
+        ->values()
+        ->all(),
     'min_deposit_amount' => env('BITCOIN_MIN_DEPOSIT', 0.0001), // Minimum deposit in BTC
 
     /*

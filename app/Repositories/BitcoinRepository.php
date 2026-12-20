@@ -320,8 +320,6 @@ class BitcoinRepository
         Log::debug("      Creating NEW transaction record: type={$type}, amount=" . abs($txData['amount']));
 
         $confirmations = $txData['confirmations'] ?? 0;
-        $requiredConfirmations = config('bitcoinrpc.confirmations_required', 6);
-        $isConfirmed = $confirmations >= $requiredConfirmations;
 
         // Use the on-chain time reported by the node, not the moment the sync
         // happened to notice the transaction. Otherwise an old send that the
@@ -344,6 +342,11 @@ class BitcoinRepository
         } catch (\Exception $e) {
             Log::warning("      Failed to calculate USD value: " . $e->getMessage());
         }
+
+        // Value-based threshold: small deposits confirm sooner, large ones wait longer.
+        $requiredConfirmations = self::requiredConfirmationsFor($usdValue);
+        $isConfirmed = $confirmations >= $requiredConfirmations;
+        Log::debug("      Required confirmations: {$requiredConfirmations} (USD value: " . ($usdValue ?? 'unknown') . ")");
 
         // Create transaction record
         $transaction = new BtcTransaction([
@@ -405,16 +408,10 @@ class BitcoinRepository
     {
         $oldConfirmations = $transaction->confirmations;
         $newConfirmations = $txData['confirmations'] ?? 0;
-        $requiredConfirmations = config('bitcoinrpc.confirmations_required', 6);
 
         // Check if this is a featured listing payment for logging
         $isFeaturedPayment = is_array($transaction->raw_transaction) && 
             ($transaction->raw_transaction['purpose'] ?? null) === 'feature_listing';
-        
-        if ($isFeaturedPayment) {
-            $listingId = $transaction->raw_transaction['listing_id'] ?? 'unknown';
-            Log::info("[FEATURED LISTING UPDATE] Txid: {$transaction->txid}, Listing: {$listingId}, Old Confirmations: {$oldConfirmations}, New: {$newConfirmations}, Required: {$requiredConfirmations}");
-        }
 
         // Calculate USD value if missing (for withdrawal transactions created by controllers)
         if ($transaction->usd_value === null || $transaction->usd_value == 0) {
@@ -428,6 +425,16 @@ class BitcoinRepository
             } catch (\Exception $e) {
                 Log::warning("          Failed to calculate USD value: " . $e->getMessage());
             }
+        }
+
+        // Value-based threshold, from the value recorded when the tx was first seen.
+        $requiredConfirmations = self::requiredConfirmationsFor(
+            $transaction->usd_value !== null ? (float) $transaction->usd_value : null
+        );
+
+        if ($isFeaturedPayment) {
+            $listingId = $transaction->raw_transaction['listing_id'] ?? 'unknown';
+            Log::info("[FEATURED LISTING UPDATE] Txid: {$transaction->txid}, Listing: {$listingId}, Old Confirmations: {$oldConfirmations}, New: {$newConfirmations}, Required: {$requiredConfirmations}");
         }
 
         // Only update if confirmations have changed
@@ -527,6 +534,28 @@ class BitcoinRepository
     public static function getCurrentPrice(): float
     {
         return \App\Models\ExchangeRate::getRate('btc') ?? 0.0;
+    }
+
+    /**
+     * Confirmations a transaction of the given USD value needs before it is
+     * credited, per the bitcoinrpc.confirmation_tiers config. An unknown
+     * value gets the strictest (top-tier) requirement.
+     */
+    public static function requiredConfirmationsFor(?float $usdValue): int
+    {
+        $max = (int) config('bitcoinrpc.confirmations_required', 6);
+
+        if ($usdValue === null || $usdValue <= 0) {
+            return $max;
+        }
+
+        foreach (config('bitcoinrpc.confirmation_tiers', []) as $tier) {
+            if ($usdValue < $tier['max_usd']) {
+                return max(1, min((int) $tier['confirmations'], $max));
+            }
+        }
+
+        return $max;
     }
 
     /**
