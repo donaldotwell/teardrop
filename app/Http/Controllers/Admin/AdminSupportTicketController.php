@@ -508,15 +508,15 @@ class AdminSupportTicketController extends Controller
             abort(404, 'Attachment not found.');
         }
 
-        // Check if file exists
-        if (!Storage::disk('private')->exists($attachment->file_path)) {
-            abort(404, 'File not found.');
-        }
+        // Return the base64 decoded content as a downloadable response
+        $content = base64_decode($attachment->content);
+        $mimeType = $attachment->type;
+        $fileName = $attachment->file_name;
 
-        return Storage::disk('private')->download(
-            $attachment->file_path,
-            $attachment->file_name
-        );
+        return response($content, 200)
+            ->header('Content-Type', $mimeType)
+            ->header('Content-Disposition', 'inline; filename="' . $fileName . '"')
+            ->header('Content-Length', strlen($content));
     }
 
     /**
